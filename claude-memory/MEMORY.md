@@ -1,0 +1,1 @@
+- [GitHub repo setup](github-repo-setup.md) — private repo, vendored nested repos, results and notes not uploaded

@@ -18,7 +18,6 @@ wandb/
 /ControllingBehavioralDiversity/het_control/graph/**/*.tex
 
 # notes that report results
-/CLAUDE.md
 /results.md
 /giveme.md
 /experiment-note.txt
