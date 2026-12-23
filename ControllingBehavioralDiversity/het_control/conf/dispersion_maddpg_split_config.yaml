@@ -1,0 +1,72 @@
+defaults:
+  - experiment: het_control_experiment
+  - algorithm: maddpg
+  - task: vmas/dispersion
+  # Stock BenchMARL MLP policy. Whether its parameters are shared across agents is
+  # controlled by experiment.share_policy_params, which is what the switch flips.
+  - model: layers/mlp
+  - model@critic_model: layers/mlp
+  - _self_
+
+seed: 0
+
+algorithm:
+  # The DiCo runs use use_tanh_mapping=False and rely on het_control's ActionSpaceLoss to
+  # keep actions inside the space. This experiment has no such loss, so squash instead of
+  # clamping -- otherwise the actor's output is unbounded and gradients vanish wherever
+  # ProbabilisticActor(safe=True) clips it.
+  use_tanh_mapping: True
+
+experiment:
+  # ---------------------------------------------------------------------------------
+  # PHASE 1 (as written here): parameters shared, stop at the switch point.
+  #
+  #   python run_split.py --config-name=dispersion_maddpg_split_config
+  #
+  # dispersion collects 6000 frames per iteration (off_policy_collected_frames_per_batch),
+  # and ExperimentConfig.validate() requires checkpoint_interval to be a multiple of it.
+  #
+  # The shared phase runs to 4_800_000 = 800 iterations and checkpoints every 100
+  # iterations (600_000 frames), so it leaves 8 checkpoints at iterations 100..800.
+  # The CANDIDATE SWITCH POINTS are iterations 200/400/600/800:
+  #     iter 200 -> checkpoint_1200000.pt
+  #     iter 400 -> checkpoint_2400000.pt
+  #     iter 600 -> checkpoint_3600000.pt
+  #     iter 800 -> checkpoint_4800000.pt
+  # The odd-hundred checkpoints (100/300/500/700) are restart insurance.
+  # ~500 MB each (the replay buffer storage is preallocated to off_policy_memory_size),
+  # so ~4 GB for the set.
+  # NOTE: max_n_frames must stay a multiple of checkpoint_interval. Experiment.run()
+  # saves only when total_frames % checkpoint_interval == 0 and close() does NOT force a
+  # final save (experiment.py:615-623), so a non-multiple would end the run with no
+  # checkpoint at the switch point -- and validate() does not check for this.
+  # ---------------------------------------------------------------------------------
+  share_policy_params: True
+  max_n_frames: 4_800_000
+  checkpoint_interval: 600_000
+  # Matches the het_control_experiment.yaml default (120_000 = every 20 iterations).
+  # Set explicitly here since split runs have overridden this repeatedly this session.
+  evaluation_interval: 120_000
+
+  # ---------------------------------------------------------------------------------
+  # PHASE 2: split the checkpoint, then override on the command line.
+  #
+  #   python split_checkpoint.py \
+  #       --checkpoint <phase1_folder>/checkpoints/checkpoint_2400000.pt \
+  #       --n-agents 4 --out-dir <branches> --name maddpg_dispersion_split_2400000
+  #
+  #   python run_split.py --config-name=dispersion_maddpg_split_config \
+  #       experiment.share_policy_params=False \
+  #       experiment.restore_file=<branches>/maddpg_dispersion_split_2400000/checkpoints/checkpoint_2400000.pt \
+  #       experiment.max_n_frames=10_000_000
+  #
+  # Paired control arm: same command with share_policy_params=True and the ORIGINAL
+  # (unsplit) checkpoint. Copy it into its own branch folder first so the two arms do not
+  # log into the same directory.
+  # ---------------------------------------------------------------------------------
+  restore_file: null
+
+hydra:
+  searchpath:
+   # Tells hydra to add the default benchmarl configuration to its path
+    - pkg://benchmarl/conf

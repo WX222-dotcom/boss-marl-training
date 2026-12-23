@@ -1,0 +1,48 @@
+defaults:
+  - experiment: het_control_experiment
+  - algorithm: ippo
+  - task: vmas/navigation
+  # Stock BenchMARL MLP policy. Whether its parameters are shared across agents is
+  # controlled by experiment.share_policy_params, which is what the switch flips.
+  - model: layers/mlp
+  - model@critic_model: layers/mlp
+  - _self_
+
+seed: 0
+
+experiment:
+  # ---------------------------------------------------------------------------------
+  # PHASE 1 (as written here): parameters shared, stop at the switch point.
+  #
+  #   python run_split.py --config-name=navigation_ippo_split_config
+  #
+  # navigation collects 60_000 frames per iteration (on_policy_collected_frames_per_batch),
+  # and ExperimentConfig.validate() requires checkpoint_interval to be a multiple of it.
+  # 2_040_000 = 34 iterations. Changing the switch point means keeping that multiple.
+  # ---------------------------------------------------------------------------------
+  share_policy_params: True
+  max_n_frames: 2_040_000
+  checkpoint_interval: 2_040_000
+
+  # ---------------------------------------------------------------------------------
+  # PHASE 2: split the checkpoint, then override on the command line.
+  #
+  #   python split_checkpoint.py \
+  #       --checkpoint <phase1_folder>/checkpoints/checkpoint_2040000.pt \
+  #       --n-agents 2 --out-dir <branches> --name ippo_navigation_split_2040000
+  #
+  #   python run_split.py --config-name=navigation_ippo_split_config \
+  #       experiment.share_policy_params=False \
+  #       experiment.restore_file=<branches>/ippo_navigation_split_2040000/checkpoints/checkpoint_2040000.pt \
+  #       experiment.max_n_frames=10_000_000
+  #
+  # Note: this algorithm config has share_param_critic=False, so the IPPO critic already
+  # has one network per agent in both phases. split_checkpoint.py only rewrites actor
+  # subtrees, so the critic is carried over untouched -- which is what you want.
+  # ---------------------------------------------------------------------------------
+  restore_file: null
+
+hydra:
+  searchpath:
+   # Tells hydra to add the default benchmarl configuration to its path
+    - pkg://benchmarl/conf

@@ -1,0 +1,94 @@
+defaults:
+  - experiment: het_control_experiment
+  - algorithm: ippo
+  - task: vmas/simple_tag
+  # Stock BenchMARL MLP policy. Whether its parameters are shared across agents is
+  # controlled by experiment.share_policy_params, which is what the switch flips.
+  - model: layers/mlp
+  - model@critic_model: layers/mlp
+  - _self_
+
+seed: 0
+
+# Prey freeze for run_tag_split.py (FuPS/NoPS): freeze the 1-member "agents" prey group
+# after this many frames. null = full self-play (the original protocol). Read only by
+# run_tag_split.py; the BO script takes --prey-freeze-after instead.
+simple_tag_freeze_policy_after_frames: null
+# Common prey: path to a BenchMARL checkpoint whose "agents" actor is loaded and frozen from
+# frame 0 (FixedPrey callback). Same file for every method => same prey. Mutually exclusive
+# with simple_tag_freeze_policy_after_frames.
+simple_tag_prey_ckpt: null
+
+# simple_tag has TWO agent groups (task/vmas/simple_tag.yaml: num_adversaries=2 red
+# predators, num_good_agents=1 green prey) -- unlike dispersion/navigation/sampling, which
+# are single homogeneous-group tasks. share_policy_params applies to BOTH groups, but it is
+# only meaningful for "adversary" (2 members): sharing/splitting across the 1-member
+# "agents" group is a no-op. split_checkpoint.py now takes --group adversary to expand only
+# that group and leave "agents" completely untouched (see its MULTI-GROUP CHECKPOINTS
+# docstring section, added alongside this config).
+#
+# No green-agent freeze (unlike tag_ippo_config.yaml's simple_tag_freeze_policy): run_split
+# .py is deliberately callback-free (same as every other split experiment), and porting
+# that callback was rejected in favor of full self-play throughout. This makes the
+# adversary's training target non-stationary for the whole run, which is a real difference
+# from the DiCo baseline and should be kept in mind when comparing return curves against
+# it -- not just an implementation shortcut.
+
+experiment:
+  # ---------------------------------------------------------------------------------
+  # PHASE 1 (as written here) is a CALIBRATION run, not the real shared phase, same
+  # pattern as sampling_iddpg_split_config.yaml. No convergence curve exists for
+  # stock-Mlp + IPPO + this two-group setup on simple_tag -- the only prior run on this
+  # task (tag_ippo_config.yaml) uses the DiCo model, a different architecture, so its
+  # curve does not transfer. Its budget (max_n_frames=12_000_000) is used here only as a
+  # length anchor, not because the curve itself transfers.
+  #
+  #   python run_split.py --config-name=simple_tag_ippo_split_config
+  #
+  # simple_tag is on-policy: on_policy_collected_frames_per_batch=60_000
+  # (het_control_experiment.yaml default), and ExperimentConfig.validate() requires
+  # checkpoint_interval to be a multiple of it -- 60_000 here, not sampling's 6_000.
+  #
+  # 12_000_000 frames = 200 iterations, checkpointed every 20 iterations (1_200_000
+  # frames) -> 10 checkpoints. 1_200_000 is a common divisor of likely later per-arm
+  # budgets (2_400_000, 3_600_000, 4_800_000, 12_000_000, ...), so if the curve says
+  # "train longer," RESUME this run (experiment.restore_file=<last checkpoint>, a bigger
+  # experiment.max_n_frames) instead of discarding it -- same reasoning as sampling's
+  # calibration run.
+  #
+  # As in the other split configs: max_n_frames must stay a multiple of
+  # checkpoint_interval, or the run ends with no checkpoint at the final frame
+  # (experiment.py:615-623) and validate() will not catch it.
+  # ---------------------------------------------------------------------------------
+  share_policy_params: True
+  max_n_frames: 12_000_000
+  checkpoint_interval: 1_200_000
+  # het_control_experiment.yaml default (120_000 = every 2 iterations at this task's
+  # 60_000 frames/iteration) -- set explicitly since split runs have overridden this
+  # repeatedly in past sessions.
+  evaluation_interval: 120_000
+
+  # ---------------------------------------------------------------------------------
+  # PHASE 2 (not designed yet): once calibration picks real switch point(s), split a
+  # checkpoint's adversary group and continue unshared:
+  #
+  #   python split_checkpoint.py \
+  #       --checkpoint <phase1_folder>/checkpoints/checkpoint_<frames>.pt \
+  #       --n-agents 2 --group adversary \
+  #       --out-dir <branches> --name simple_tag_ippo_split_<frames>
+  #
+  #   python run_split.py --config-name=simple_tag_ippo_split_config \
+  #       experiment.share_policy_params=False \
+  #       experiment.restore_file=<branches>/simple_tag_ippo_split_<frames>/checkpoints/checkpoint_<frames>.pt \
+  #       experiment.max_n_frames=<full budget, TBD from calibration>
+  #
+  # n_agents=2 here (task/vmas/simple_tag.yaml num_adversaries), not a task-wide agent
+  # count -- the 1-member "agents" (prey) group is left shared/untouched throughout, since
+  # share_policy_params is a no-op for it either way.
+  # ---------------------------------------------------------------------------------
+  restore_file: null
+
+hydra:
+  searchpath:
+   # Tells hydra to add the default benchmarl configuration to its path
+    - pkg://benchmarl/conf

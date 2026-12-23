@@ -1,0 +1,34 @@
+# experiment outputs and run artifacts
+outputs/
+multirun/
+wandb/
+*_mlp__*/
+*.log
+*.pt
+*.pth
+/ControllingBehavioralDiversity/het_control/run_scripts/common_prey/
+/ControllingBehavioralDiversity/het_control/run_scripts/gradps_results/
+/ControllingBehavioralDiversity/het_control/run_scripts/*_curve.json
+
+# result data, figures and tables (plot/analysis scripts stay tracked)
+/ControllingBehavioralDiversity/het_control/graph/data/
+/ControllingBehavioralDiversity/het_control/graph/**/*.png
+/ControllingBehavioralDiversity/het_control/graph/**/*.pdf
+/ControllingBehavioralDiversity/het_control/graph/**/*.csv
+/ControllingBehavioralDiversity/het_control/graph/**/*.tex
+
+# notes that report results
+/CLAUDE.md
+/results.md
+/giveme.md
+/experiment-note.txt
+/gradps-related.txt
+
+# build, editor and local files
+__pycache__/
+*.pyc
+*.so
+*.egg-info/
+*.swp
+/.claude/
+/rl/torchrl/modules/tensordict_module/torch

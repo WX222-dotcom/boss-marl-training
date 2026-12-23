@@ -1,0 +1,75 @@
+defaults:
+  - experiment: het_control_experiment
+  - algorithm: iddpg
+  - task: vmas/sampling
+  # Stock BenchMARL MLP policy. Whether its parameters are shared across agents is
+  # controlled by experiment.share_policy_params, which is what the switch flips.
+  - model: layers/mlp
+  - model@critic_model: layers/mlp
+  - _self_
+
+seed: 0
+
+# algorithm.use_tanh_mapping is NOT overridden here, unlike dispersion_maddpg_split_config.
+# conf/algorithm/iddpg.yaml already defaults it to True (BenchMARL's IDDPG ships with
+# tanh squashing on), so this experiment -- which has no ActionSpaceLoss to clamp actions
+# the way the DiCo model does -- gets the same "squash instead of clamp" behavior the
+# dispersion split needed, for free.
+
+experiment:
+  # ---------------------------------------------------------------------------------
+  # PHASE 1 (as written here) is a CALIBRATION run, not the real shared phase.
+  #
+  #   python run_split.py --config-name=sampling_iddpg_split_config
+  #
+  # There is no existing convergence curve for stock-Mlp + IDDPG on vmas/sampling --
+  # the only prior sampling run (sampling_iddpg_config.yaml) uses the DiCo model, a
+  # different architecture, so its curve does not transfer. Run this length first, look
+  # at eval return vs. iteration on wandb, and only then decide the real shared-phase
+  # length and switch points (see experiment-note.txt section 3's warning about picking
+  # switch points on a plateau where no arm has room to move).
+  #
+  # sampling collects 6000 frames per iteration (off_policy_collected_frames_per_batch,
+  # het_control_experiment.yaml default), and ExperimentConfig.validate() requires
+  # checkpoint_interval to be a multiple of it.
+  #
+  # 2_400_000 frames = 400 iterations, checkpointed every 50 iterations (300_000 frames)
+  # -> 8 checkpoints at iterations 50..400, close enough spacing to see where the curve
+  # bends without committing to dispersion's 800-iteration shared phase upfront.
+  # checkpoint_interval=300_000 is a common divisor of likely later budgets (600_000,
+  # 1_200_000, 4_800_000, 10_200_000, ...), so if calibration shows the shared phase
+  # should run longer, RESUME this same run (experiment.restore_file=<last checkpoint>,
+  # a bigger experiment.max_n_frames) instead of discarding it and starting over.
+  #
+  # As in the dispersion config: max_n_frames must stay a multiple of checkpoint_interval,
+  # or the run ends with no checkpoint at the final frame (experiment.py:615-623) and
+  # validate() will not catch it.
+  # ---------------------------------------------------------------------------------
+  share_policy_params: True
+  max_n_frames: 2_400_000
+  checkpoint_interval: 300_000
+  # het_control_experiment.yaml default (120_000 = every 20 iterations) -- set explicitly
+  # since split runs have overridden this repeatedly in past sessions.
+  evaluation_interval: 120_000
+
+  # ---------------------------------------------------------------------------------
+  # PHASE 2 (not designed yet): once calibration picks real switch points, split a
+  # checkpoint and continue unshared, same shape as the dispersion sweep:
+  #
+  #   python split_checkpoint.py \
+  #       --checkpoint <phase1_folder>/checkpoints/checkpoint_<frames>.pt \
+  #       --n-agents 3 --out-dir <branches> --name sampling_iddpg_split_<frames>
+  #
+  #   python run_split.py --config-name=sampling_iddpg_split_config \
+  #       experiment.share_policy_params=False \
+  #       experiment.restore_file=<branches>/sampling_iddpg_split_<frames>/checkpoints/checkpoint_<frames>.pt \
+  #       experiment.max_n_frames=<full budget, TBD from calibration>
+  #
+  # n_agents=3 here (task/vmas/sampling.yaml), not dispersion's 4.
+  # ---------------------------------------------------------------------------------
+  restore_file: null
+
+hydra:
+  searchpath:
+   # Tells hydra to add the default benchmarl configuration to its path
+    - pkg://benchmarl/conf
